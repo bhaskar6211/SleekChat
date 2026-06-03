@@ -4,21 +4,22 @@ import os
 import requests
 import re
 import datetime
+import uuid
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
 load_dotenv(override=True)
 
-# Initialize Gemini Client if API key is provided
+# Initialize global fallback Gemini Client if API key is provided
 api_key = os.environ.get("GEMINI_API_KEY")
 client = None
 if api_key:
     try:
         client = genai.Client(api_key=api_key)
-        print("Gemini API Client successfully initialized.", flush=True)
+        print("Default Gemini API Client successfully initialized.", flush=True)
     except Exception as e:
-        print(f"Error initializing Gemini client: {e}", flush=True)
+        print(f"Error initializing default Gemini client: {e}", flush=True)
 
 app = Flask(__name__)
 
@@ -62,6 +63,21 @@ def safe_eval_math(expression):
             pass
     return None
 
+def get_client_for_request():
+    """
+    Retrieves the Gemini API client configured for the current request.
+    If the request contains the 'X-Gemini-API-Key' header, it initializes a custom client.
+    Otherwise, it falls back to the global default client.
+    """
+    api_key_override = request.headers.get("X-Gemini-API-Key")
+    if api_key_override and api_key_override.strip() and api_key_override.strip() != "undefined" and api_key_override.strip() != "null":
+        try:
+            custom_client = genai.Client(api_key=api_key_override.strip())
+            return custom_client, True
+        except Exception as e:
+            print(f"Error initializing client with user-provided key: {e}", flush=True)
+    return client, False
+
 @app.route('/')
 def home():
     """
@@ -69,72 +85,157 @@ def home():
     """
     return render_template('index.html')
 
+# --- Session Management Endpoints ---
+
+@app.route('/sessions', methods=['GET'])
+def get_sessions():
+    """
+    Lists all active chat sessions.
+    """
+    try:
+        sessions = db.list_sessions()
+        return jsonify({'sessions': sessions})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/sessions', methods=['POST'])
+def create_session():
+    """
+    Creates a new chat session.
+    """
+    try:
+        data = request.get_json() or {}
+        session_id = data.get('id') or str(uuid.uuid4())
+        title = data.get('title', 'New Chat').strip()
+        model = data.get('model', 'gemini-2.5-flash')
+        system_instruction = data.get('system_instruction', '')
+        temperature = float(data.get('temperature', 1.0))
+        
+        db.create_session(session_id, title, model, system_instruction, temperature)
+        session = db.get_session(session_id)
+        return jsonify({'success': True, 'session': session})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/sessions/<session_id>', methods=['PUT'])
+def update_session(session_id):
+    """
+    Updates configuration and title for an existing chat session.
+    """
+    try:
+        data = request.get_json() or {}
+        session = db.get_session(session_id)
+        if not session:
+            return jsonify({'error': 'Session not found'}), 404
+            
+        title = data.get('title', session['title']).strip()
+        model = data.get('model', session['model'])
+        system_instruction = data.get('system_instruction', session['system_instruction'])
+        temperature = float(data.get('temperature', session['temperature']))
+        
+        db.update_session(session_id, title, model, system_instruction, temperature)
+        updated = db.get_session(session_id)
+        return jsonify({'success': True, 'session': updated})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/sessions/<session_id>', methods=['DELETE'])
+def delete_session(session_id):
+    """
+    Deletes a session and its message logs.
+    """
+    try:
+        db.delete_session(session_id)
+        return jsonify({'success': True, 'message': 'Session deleted successfully'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/history/<session_id>', methods=['GET'])
+def get_history(session_id):
+    """
+    Retrieves all past messages in a specific session.
+    """
+    try:
+        history = db.load_history(session_id)
+        return jsonify({'history': history})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+@app.route('/clear_history/<session_id>', methods=['POST'])
+def clear_chat_history(session_id):
+    """
+    Clears all saved messages for a specific session.
+    """
+    try:
+        db.clear_history(session_id)
+        return jsonify({'success': True, 'message': 'History cleared successfully'})
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+# --- Chat Endpoint ---
+
 @app.route('/chat', methods=['POST'])
 def chat():
     """
-    Processes chat messages sent by the user, generates a response,
-    saves the messages individually to the database, and returns the response.
+    Processes chat messages sent by the user in a session, generates a response,
+    saves both messages in the session, and returns the response.
     """
     data = request.get_json()
     if not data or 'message' not in data:
         return jsonify({'error': 'Missing message content'}), 400
         
     user_message = data['message'].strip()
+    session_id = data.get('session_id')
     
-    # Save the user's message to the SQLite database
-    db.save_message('user', user_message)
+    if not session_id:
+        return jsonify({'error': 'Missing session ID'}), 400
+        
+    # Check if session exists; auto-create if not (with truncated user message as title)
+    session = db.get_session(session_id)
+    if not session:
+        title = user_message[:40] + ('...' if len(user_message) > 40 else '')
+        db.create_session(session_id, title)
+        session = db.get_session(session_id)
+        
+    # Save the user's message to the session
+    db.save_message(session_id, 'user', user_message)
     
     # Generate bot response
-    bot_response = generate_bot_response(user_message)
+    bot_response = generate_bot_response(session_id, user_message)
     
-    # Save the bot's response to the SQLite database
-    db.save_message('bot', bot_response)
+    # Save the bot's response to the session
+    db.save_message(session_id, 'bot', bot_response)
     
     return jsonify({
         'user_message': user_message,
-        'bot_response': bot_response
+        'bot_response': bot_response,
+        'session': session
     })
 
-@app.route('/history', methods=['GET'])
-def get_history():
+def generate_bot_response(session_id, message):
     """
-    Retrieves all past conversations from the database.
-    """
-    try:
-        history = db.load_history()
-        return jsonify({'history': history})
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
-
-@app.route('/clear_history', methods=['POST'])
-def clear_chat_history():
-    """
-    Clears all saved conversations.
-    """
-    try:
-        db.clear_history()
-        return jsonify({'success': True, 'message': 'History cleared successfully'})
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
-
-
-
-def generate_bot_response(message):
-    """
-    Generates a response using the Google Gemini API if configured with context history,
+    Generates a response using the Google Gemini API (if key is available) with session context history,
     otherwise falls back to rule-based mock responses.
     """
     loc = get_user_location()
     location_str = f"{loc['city']}, {loc['region']}, {loc['country']}" if loc else "Unknown"
 
+    # Load session settings
+    session = db.get_session(session_id)
+    model = session['model'] if (session and session.get('model')) else 'gemini-2.5-flash'
+    sys_instruction = session['system_instruction'] if (session and session.get('system_instruction')) else ''
+    temperature = session['temperature'] if (session and session.get('temperature') is not None) else 1.0
+
+    # Retrieve Client & Check API Key status
+    req_client, is_override = get_client_for_request()
     api_key_val = os.environ.get("GEMINI_API_KEY")
-    api_key_configured = api_key_val and api_key_val.strip() and api_key_val.strip() != "your_actual_api_key"
+    api_key_configured = is_override or (api_key_val and api_key_val.strip() and api_key_val.strip() != "your_actual_api_key")
     api_error = None
 
-    if client and api_key_configured:
+    if req_client and api_key_configured:
         try:
             # Fetch past history from the database for conversation context
-            past_messages = db.load_history()
+            past_messages = db.load_history(session_id)
             
             # Format history for the Gemini API (using the last 20 messages)
             contents = []
@@ -152,12 +253,18 @@ def generate_bot_response(message):
                     parts=[types.Part.from_text(text=message)]
                 ))
             
+            # Construct a comprehensive system instruction including location
+            location_context = f"The user's current location is: {location_str}."
+            full_sys_instruction = f"{sys_instruction}\n{location_context}" if sys_instruction else location_context
+            
             # Pass location as system instruction
             config = types.GenerateContentConfig(
-                system_instruction=f"The user's current location is: {location_str}."
+                system_instruction=full_sys_instruction.strip(),
+                temperature=temperature
             )
-            response = client.models.generate_content(
-                model='gemini-2.5-flash',
+            
+            response = req_client.models.generate_content(
+                model=model,
                 contents=contents,
                 config=config
             )
@@ -197,7 +304,7 @@ def generate_bot_response(message):
     elif "your name" in msg or "who are you" in msg:
         return "I am Gemini, your helpful AI assistant. Nice to meet you! 🤖"
     elif "clear" in msg:
-        return "To clear your history, you can click the 'History' button at the top and select 'Clear History'."
+        return "To clear this session's history, click the 'Clear' button at the top right of the message container."
     elif "thank" in msg:
         return "You're very welcome! Let me know if you need anything else. 😊"
     else:
@@ -212,7 +319,7 @@ def generate_bot_response(message):
             elif "400" in api_error or "API_KEY_INVALID" in api_error or "invalid" in api_error.lower():
                 return (
                     "⚠️ Gemini API Error (Invalid API Key):\n"
-                    "The Gemini API returned an authentication error. Please verify that your GEMINI_API_KEY in the .env file is valid and correct.\n\n"
+                    "The Gemini API returned an authentication error. Please verify that your API Key is valid and correct.\n\n"
                     f"Error details: {api_error}"
                 )
             else:
@@ -220,14 +327,13 @@ def generate_bot_response(message):
                     f"⚠️ Gemini API Error:\n"
                     f"An error occurred while calling the Gemini API:\n"
                     f"{api_error}\n\n"
-                    f"Please verify that your key is configured correctly in .env."
+                    f"Please verify that your key is configured correctly in settings."
                 )
 
         return (
             f"You said: \"{message}\"\n\n"
-            "💡 *Tip:* To unlock full conversational AI answers, please open the `.env` file in the "
-            "project directory and paste your Gemini API Key:\n"
-            "`GEMINI_API_KEY=your_actual_api_key`"
+            "💡 *Tip:* To unlock full conversational AI answers, please open **Settings** (gear icon) in the bottom left "
+            "and enter your Gemini API Key."
         )
 
 if __name__ == '__main__':

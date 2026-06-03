@@ -3,80 +3,197 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sleek Chat - Smart Conversations with Local History</title>
-    <meta name="description" content="A gorgeous, fast, and modern chat application featuring a smart AI assistant and local SQLite conversation history tracking.">
+    <title>SleekChat - Advanced AI Conversation Hub</title>
+    <meta name="description" content="A premium, fast, and modern AI chat application featuring custom instructions, model selection, multi-session management, and client-side markdown syntax highlighting.">
     <!-- Google Fonts for premium typography -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- Prism.js Tomorrow Night Theme for Code Blocks -->
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/themes/prism-tomorrow.min.css" rel="stylesheet" />
+    
     <!-- Main stylesheet link -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
-    <div class="app-container">
-        <!-- Header area -->
-        <header class="app-header">
-            <div class="header-logo">
-                <span class="logo-icon">✨</span>
-                <h1>SleekChat</h1>
+    <div class="app-layout">
+        <!-- Collapsible Left Sidebar -->
+        <aside id="sidebar" class="sidebar-container">
+            <div class="sidebar-header">
+                <div class="logo-area">
+                    <span class="logo-sparkle">✨</span>
+                    <h2>SleekChat</h2>
+                </div>
+                <button type="button" id="sidebar-close-btn" class="icon-btn mobile-only" aria-label="Close Sidebar">✕</button>
             </div>
-            <button type="button" id="history-btn" class="btn btn-secondary" aria-label="Open Conversation History">
-                <span class="btn-icon">🕒</span> History
+            
+            <button type="button" id="new-chat-btn" class="btn btn-primary btn-new-chat">
+                <span class="btn-icon">+</span> New Chat
             </button>
-        </header>
+            
+            <div class="sessions-nav">
+                <h3 class="nav-title">Conversations</h3>
+                <div id="sessions-list" class="sessions-list-container">
+                    <!-- Dynamic session items inserted here -->
+                </div>
+            </div>
+            
+            <div class="sidebar-footer">
+                <button type="button" id="settings-trigger-btn" class="btn btn-sidebar-footer">
+                    <span class="btn-icon">⚙️</span> Settings
+                </button>
+                <div class="api-status-badge">
+                    <span id="api-status-dot" class="status-dot"></span>
+                    <span id="api-status-text" class="status-text">Checking API...</span>
+                </div>
+            </div>
+        </aside>
+        
+        <!-- Sidebar Backdrop for Mobile Overlay -->
+        <div id="sidebar-backdrop" class="sidebar-overlay-backdrop hidden"></div>
 
-        <!-- Main Chat Area -->
-        <main class="chat-container">
-            <div id="chat-messages" class="chat-messages-area">
-                <div class="message system-message">
-                    <div class="message-content">
-                        Welcome to SleekChat! Write a message below to start chatting. Your history will be automatically saved. 🚀
+        <!-- Main Chat Panel -->
+        <main class="chat-panel">
+            <!-- Chat Header -->
+            <header class="chat-header">
+                <div class="header-left">
+                    <button type="button" id="sidebar-toggle-btn" class="icon-btn" aria-label="Toggle Sidebar">
+                        <span class="menu-icon">☰</span>
+                    </button>
+                    <div class="active-session-info">
+                        <h1 id="active-session-title">Select or Start a Chat</h1>
+                        <span id="active-session-model" class="model-badge">gemini-2.5-flash</span>
                     </div>
+                </div>
+                <div class="header-right">
+                    <button type="button" id="clear-session-btn" class="btn btn-secondary btn-icon-only" title="Clear Chat Messages" aria-label="Clear Chat Messages">
+                        <span class="btn-icon">🗑️</span> Clear
+                    </button>
+                </div>
+            </header>
+
+            <!-- Message Feed -->
+            <div id="chat-messages" class="chat-messages-area">
+                <!-- Welcome/Empty state dynamic message -->
+                <div class="empty-state">
+                    <div class="empty-sparkle">💬</div>
+                    <h2>Welcome to SleekChat</h2>
+                    <p>Start a new conversation or select one from the sidebar. Your settings (system instruction, model, temperature) are saved locally per session!</p>
                 </div>
             </div>
 
-            <!-- Input area form -->
-            <form id="chat-form" class="chat-input-form">
-                <div class="input-wrapper">
-                    <input 
-                        type="text" 
-                        id="chat-input" 
-                        placeholder="Type your message here..." 
-                        autocomplete="off" 
-                        required 
-                        aria-label="Chat Message Input"
-                    >
-                    <button type="submit" id="send-btn" class="btn btn-primary" aria-label="Send Message">
-                        Send <span class="send-icon">➔</span>
-                    </button>
+            <!-- Typing Indicator -->
+            <div id="typing-indicator" class="typing-indicator-container hidden">
+                <div class="bot-avatar">🤖</div>
+                <div class="typing-bubble">
+                    <span class="dot"></span>
+                    <span class="dot"></span>
+                    <span class="dot"></span>
                 </div>
-            </form>
-        </main>
-        
-        <!-- Sliding History Drawer / Overlay -->
-        <div id="history-drawer-overlay" class="drawer-overlay hidden">
-            <aside id="history-drawer" class="drawer-content" role="dialog" aria-labelledby="history-title">
-                <div class="drawer-header">
-                    <h2 id="history-title">Chat History</h2>
-                    <button type="button" id="close-drawer-btn" class="close-btn" aria-label="Close history drawer">✕</button>
-                </div>
-                
-                <div class="drawer-body">
-                    <div id="history-items" class="history-list-container">
-                        <!-- History items will be dynamically injected here -->
+            </div>
+
+            <!-- Input Box -->
+            <div class="chat-input-container">
+                <form id="chat-form" class="chat-input-form">
+                    <div class="input-wrapper">
+                        <textarea 
+                            id="chat-input" 
+                            placeholder="Type a message... (Press Enter to send, Shift+Enter for new line)" 
+                            rows="1" 
+                            autocomplete="off" 
+                            required 
+                            aria-label="Chat Message Input"
+                        ></textarea>
+                        <button type="submit" id="send-btn" class="btn btn-primary btn-send" aria-label="Send Message">
+                            <span class="send-text">Send</span>
+                            <span class="send-icon">➔</span>
+                        </button>
                     </div>
+                </form>
+            </div>
+        </main>
+    </div>
+
+    <!-- Settings Modal Overlay -->
+    <div id="settings-modal" class="modal-overlay hidden">
+        <div class="modal-card">
+            <div class="modal-header">
+                <h2>Chat Configuration</h2>
+                <button type="button" id="settings-close-btn" class="close-btn" aria-label="Close Settings">✕</button>
+            </div>
+            
+            <div class="modal-body">
+                <!-- API Key -->
+                <div class="form-group">
+                    <label for="settings-api-key">Custom Gemini API Key</label>
+                    <input 
+                        type="password" 
+                        id="settings-api-key" 
+                        placeholder="Enter API key to override env default (AQ....)"
+                        autocomplete="off"
+                    >
+                    <small class="form-help">Saved locally in your browser's localStorage. Overrides server environment key if provided.</small>
                 </div>
 
-                <div class="drawer-footer">
-                    <button type="button" id="clear-history-btn" class="btn btn-danger">
-                        Clear History
-                    </button>
+                <!-- Active Model -->
+                <div class="form-group">
+                    <label for="settings-model">Gemini Model</label>
+                    <select id="settings-model">
+                        <option value="gemini-2.5-flash">Gemini 2.5 Flash (Fastest & Default)</option>
+                        <option value="gemini-2.5-pro">Gemini 2.5 Pro (Best for Complex Coding/Logic)</option>
+                        <option value="gemini-1.5-flash">Gemini 1.5 Flash (Standard Legacy)</option>
+                        <option value="gemini-1.5-pro">Gemini 1.5 Pro (Rich Context Legacy)</option>
+                    </select>
                 </div>
-            </aside>
+
+                <!-- Temperature -->
+                <div class="form-group">
+                    <div class="label-row">
+                        <label for="settings-temperature">Temperature</label>
+                        <span id="temperature-val-label" class="badge">1.0</span>
+                    </div>
+                    <input 
+                        type="range" 
+                        id="settings-temperature" 
+                        min="0.0" 
+                        max="2.0" 
+                        step="0.1" 
+                        value="1.0"
+                    >
+                    <small class="form-help">Lower values are more analytical, higher values are more creative.</small>
+                </div>
+
+                <!-- System Instructions -->
+                <div class="form-group">
+                    <label for="settings-system-instruction">System Instruction</label>
+                    <textarea 
+                        id="settings-system-instruction" 
+                        placeholder="e.g. You are a senior frontend developer who responds with clean code snippets..."
+                        rows="3"
+                    ></textarea>
+                    <small class="form-help">Instructions sent to the AI that define its persona, voice, and rules.</small>
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" id="settings-cancel-btn" class="btn btn-secondary">Cancel</button>
+                <button type="button" id="settings-save-btn" class="btn btn-primary">Save Changes</button>
+            </div>
         </div>
     </div>
 
-    <!-- Frontend logic script link -->
+    <!-- Marked.js for Elegant Markdown Parsing -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <!-- Prism.js for Premium Code Syntax Highlighting -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/prism.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-python.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-javascript.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-css.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prism/1.29.0/components/prism-bash.min.js"></script>
+
+    <!-- Main frontend app logic -->
     <script src="{{ url_for('static', filename='js/main.js') }}"></script>
 </body>
 </html>
