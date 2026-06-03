@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sleek Chat - Smart Conversations with Local History</title>
+    <meta name="description" content="A gorgeous, fast, and modern chat application featuring a smart AI assistant and local SQLite conversation history tracking.">
+    <!-- Google Fonts for premium typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Outfit:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Main stylesheet link -->
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+    <div class="app-container">
+        <!-- Header area -->
+        <header class="app-header">
+            <div class="header-logo">
+                <span class="logo-icon">✨</span>
+                <h1>SleekChat</h1>
+            </div>
+            <button type="button" id="history-btn" class="btn btn-secondary" aria-label="Open Conversation History">
+                <span class="btn-icon">🕒</span> History
+            </button>
+        </header>
+
+        <!-- Main Chat Area -->
+        <main class="chat-container">
+            <div id="chat-messages" class="chat-messages-area">
+                <div class="message system-message">
+                    <div class="message-content">
+                        Welcome to SleekChat! Write a message below to start chatting. Your history will be automatically saved. 🚀
+                    </div>
+                </div>
+            </div>
+
+            <!-- Input area form -->
+            <form id="chat-form" class="chat-input-form">
+                <div class="input-wrapper">
+                    <input 
+                        type="text" 
+                        id="chat-input" 
+                        placeholder="Type your message here..." 
+                        autocomplete="off" 
+                        required 
+                        aria-label="Chat Message Input"
+                    >
+                    <button type="submit" id="send-btn" class="btn btn-primary" aria-label="Send Message">
+                        Send <span class="send-icon">➔</span>
+                    </button>
+                </div>
+            </form>
+        </main>
+        
+        <!-- Sliding History Drawer / Overlay -->
+        <div id="history-drawer-overlay" class="drawer-overlay hidden">
+            <aside id="history-drawer" class="drawer-content" role="dialog" aria-labelledby="history-title">
+                <div class="drawer-header">
+                    <h2 id="history-title">Chat History</h2>
+                    <button type="button" id="close-drawer-btn" class="close-btn" aria-label="Close history drawer">✕</button>
+                </div>
+                
+                <div class="drawer-body">
+                    <div id="history-items" class="history-list-container">
+                        <!-- History items will be dynamically injected here -->
+                    </div>
+                </div>
+
+                <div class="drawer-footer">
+                    <button type="button" id="clear-history-btn" class="btn btn-danger">
+                        Clear History
+                    </button>
+                </div>
+            </aside>
+        </div>
+    </div>
+
+    <!-- Frontend logic script link -->
+    <script src="{{ url_for('static', filename='js/main.js') }}"></script>
+</body>
+</html>

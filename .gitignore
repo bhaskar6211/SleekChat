@@ -1,0 +1,26 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Database files (local history database contains sensitive user data)
+*.db
+chat_history.db
+
+# Environment variables & secrets (highly sensitive keys)
+.env
+.env.*
+
+# Python Virtual Environments
+.venv/
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+
+# IDE / Editor configurations
+.vscode/
+.idea/
+*.swp
+*.swo
